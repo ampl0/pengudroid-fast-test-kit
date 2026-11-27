@@ -19,7 +19,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # already existed, so the "run the static rung first" order died instantly on a
 # fresh machine with "AppImage not found". Only pd-fast.sh bootstrapped. Now the
 # doctor bootstraps what it needs (user + AppImage) and stays cheap: it does NOT
-# pull the 2.3 GB runtime, because inspecting an APK doesn't need a boot.
+# pull the runtime, because inspecting an APK doesn't need a boot.
 ensure_user
 ensure_appimage
 

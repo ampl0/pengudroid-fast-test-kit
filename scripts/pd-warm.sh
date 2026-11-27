@@ -3,7 +3,7 @@
 #
 # The single biggest time sink is re-downloading + re-preparing:
 #   * AppImage         ~450 MB
-#   * Android runtime  ~2.3 GB  (downloads + extracts on first run)
+#   * Android runtime  ~2.3 GB total cache (downloads + extracts on first run)
 #   * prefix/oat cache ~70 MB
 # Every fresh session pays this again. Snapshot it once; restore in seconds.
 #

@@ -9,7 +9,7 @@
 #
 # Env:
 #   APPIMAGE       path to PenduDroid AppImage (auto-downloaded if missing)
-#   RUNTIME_CACHE  where the 2.3 GB runtime lives (default ~pengu/.cache/pengudroid)
+#   RUNTIME_CACHE  where the ~2.3 GB runtime cache lives (default ~pengu/.cache/pengudroid)
 #   MODE           headless output size (default 720x1280 — what the gleshim
 #                  actually reports; setting it larger does NOT raise resolution)
 #   WAIT_FIRST     seconds to wait for the first frame (default 45)
@@ -82,10 +82,10 @@ fi
 # ---------------------------------------------------------------- 3. runtime (cached)
 if [ "$SKIP_INSTALL" != "1" ]; then
   if ! sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --status 2>/dev/null | grep -qi 'runtime:'; then
-    log "preparing runtime (~2.3 GB one-time; cached afterwards) — this is the slow part"
+    log "preparing runtime (~1 GB download + ~1.3 GB AppImage extract = ~2.3 GB cache, one-time) — this is the slow part"
     sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --download
   else
-    log "runtime already present (skipping 2.3 GB)"
+    log "runtime already present (skipping ~2.3 GB cache)"
   fi
 fi
 

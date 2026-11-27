@@ -68,7 +68,8 @@ ensure_appimage(){
 }
 
 # ---------------------------------------------------------------- runtime
-# The 2.3 GB runtime tree. doctor can inspect an APK without it, but a launch
+# The runtime tree (~1 GB download; ~2.3 GB total cache with the AppImage extract).
+# doctor can inspect an APK without it, but a launch
 # cannot; `pd-fast.sh` needs it. Kept separate so the static rung stays cheap.
 runtime_present(){
   sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --status 2>/dev/null | grep -qi 'runtime:'
@@ -76,7 +77,7 @@ runtime_present(){
 ensure_runtime(){
   runtime_present && return 0
   [ "$SKIP_INSTALL" = "1" ] && { pdlog "runtime missing and SKIP_INSTALL=1"; return 1; }
-  pdlog "preparing runtime (~2.3 GB one-time; cached afterwards) — this is the slow part"
+  pdlog "preparing runtime (~1 GB download + ~1.3 GB AppImage extract = ~2.3 GB cache, one-time) — this is the slow part"
   sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --download
 }
 
