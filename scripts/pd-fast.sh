@@ -127,6 +127,23 @@ reap(){ for d in /tmp/pengudroid-art-*; do
           # skip any dir a live pengudroid still holds open
           if ! lsof +D "$d" >/dev/null 2>&1; then rm -rf "$d" 2>/dev/null || true; fi
         done; rm -rf /tmp/pengudroid-libs/* 2>/dev/null || true; }
+
+# BUGFIX (crash-on-launch leak): kill the current launch WITHOUT self-matching,
+# then reap. Used both on the happy path and on failure.
+stop_launch(){
+  for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do
+    kill -9 "$p" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true   # reap the "Killed" job notice so output stays clean
+  sleep 1
+  reap
+}
+
+# BUGFIX (crash-on-launch leak): if the app crashes before any frame, shot()
+# returns 1 and `set -e` used to abort the script BEFORE the final kill+reap,
+# leaking a live launch process holding a 393 MB /tmp/pengudroid-art-* dir.
+# A trap on EXIT guarantees cleanup on every path, success or failure.
+trap stop_launch EXIT
 reap
 
 shot(){
@@ -135,9 +152,8 @@ shot(){
     sed -i "s/name=\"$TAB_KEY\" value=\"[0-9]*\"/name=\"$TAB_KEY\" value=\"$tab\"/" "$TAB_FILE" || true
   fi
   # kill previous launch (safe: no self-match, match by appimage argv)
-  for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
-  sleep 2
-  reap
+  stop_launch
+  sleep 1
   rm -rf "$OUT/frames"; mkdir -p "$OUT/frames"
   # the app runs as the app user, so the frame-dump dir MUST be writable by it
   chown -R "$PENGU_USER" "$OUT" 2>/dev/null || true
@@ -149,6 +165,8 @@ shot(){
     cd '$(dirname "$APPIMAGE")'
     exec setsid './$(basename "$APPIMAGE")' --cli launch '$STAGED'
   " > "$OUT/launch-$name.log" 2>&1 &
+  LAUNCH_PID=$!
+  disown "$LAUNCH_PID" 2>/dev/null || true   # we kill it ourselves; suppress "Killed" notices
   # wait for first frame
   local i f
   for i in $(seq 1 "$WAIT_FIRST"); do
@@ -159,7 +177,11 @@ shot(){
   # let it settle a few seconds so the frame is the final UI, not a splash
   sleep 5
   f=$(ls -t "$OUT"/frames/*.ppm 2>/dev/null | head -1 || true)
-  if [ -z "$f" ]; then log "NO FRAME for $name (check $OUT/launch-$name.log)"; return 1; fi
+  if [ -z "$f" ]; then
+    log "NO FRAME for $name (check $OUT/launch-$name.log)"
+    stop_launch   # crash-on-launch: release the 393 MB art dir before bailing
+    return 1
+  fi
   convert "$f" "$OUT/$name.png"
   log "shot: $OUT/$name.png"
   # OCR is the PROOF artifact (e.g. a string only reachable after native init).
@@ -178,8 +200,7 @@ for i in "${!TABARR[@]}"; do
   shot "${TABARR[$i]}" "tab${TABARR[$i]}"
 done
 # leave the app running with the first tab, or stop? stop to be clean.
-for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
-reap
+stop_launch
 
 log "done. screenshots in $OUT"
 log "grep for native errors:  grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL' $OUT/launch-*.log"
