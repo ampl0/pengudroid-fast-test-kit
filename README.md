@@ -6,7 +6,7 @@ This repo is a companion to [`ampl0/pengudroid-colab-guide`](https://github.com/
 
 It exists because a real session took far longer than it should have. The post-mortem is in [`docs/WHY-SLOW.md`](docs/WHY-SLOW.md), and a full run-through of the real app it was built from is in [`docs/WORKED-EXAMPLE.md`](docs/WORKED-EXAMPLE.md) (with screenshots). Read `WHY-SLOW.md` first if you only read one thing.
 
-> **Status of this repo:** every script here was run end-to-end on the case in `docs/WORKED-EXAMPLE.md` — 4 screens captured, native engine verified, in 1 m 42 s. It's not theory.
+> **Status of this repo:** every script here was run end-to-end on the case in `docs/WORKED-EXAMPLE.md` — 4 screens captured, native engine verified. **Measured cold start → first screenshot: ~84 s** on a fresh container (see the table below). It's not theory, and it's not an estimate.
 
 ---
 
@@ -30,6 +30,7 @@ Three ideas, in order of impact:
 | 1 | **Check statically first** (`pd-doctor.sh` ~1s + `pd-jni-check.sh` <1s) | The #1 crash class and the "can it run?" question, answered in seconds instead of after a boot |
 | 2 | **Warm-snapshot the runtime** (`pd-warm.sh`) | 2.3 GB + minutes of extraction, every single session |
 | 3 | **One command to launch + screenshot** (`pd-fast.sh`) | ~10 manual steps, including the read-only + sway + frame-dump dance |
+| 4 | **Reap the per-launch 393 MB leak** (`pd-fast.sh` does it automatically) | ~5 GB of dead `/tmp` after a dozen runs — and the silent boot failure that follows |
 
 ---
 
@@ -52,10 +53,32 @@ Do these **in order**. Stop as soon as one is red — you don't need the next.
 |-------|------|------|-----------------|
 | **1. Static** | `pd-jni-check.sh` | < 1 s | JNI symbol mismatch (the reported crash), missing ABIs, bad libs |
 | **2. Host-side engine** | tinyasr-style `verify.c` (see guide) | seconds | The *engine* itself (does it transcribe?) — **no Android at all** |
-| **3. Headless UI** | `pd-fast.sh` | 1–3 min | Does the app boot, render, and not crash on the first screen(s) |
+| **3. Headless UI** | `pd-fast.sh` | **~32 s** cold / **~29 s** per tab | Does the app boot, render, and not crash on the first screen(s) |
 | **4. Real interaction** | a real phone / interactive Wayland | minutes | Taps, mic, playback — the things headless provably cannot do |
 
 > **Key insight:** layers 1 and 2 need **no emulation**. Most "the app is broken" questions are answered there. Only reach for layer 3 when the question is genuinely about *UI*.
+
+---
+
+## Measured timings (this is the whole point)
+
+These are **wall-clock numbers from an actual teardown-and-reinstall on a fresh container**, not estimates. A prior version of these docs guessed "5–16 minutes"; the real machine says otherwise:
+
+| Step | What it does | Measured |
+|------|--------------|---------:|
+| AppImage download | `PenguDroid-0.3.0-x86_64.AppImage`, 446 MB, SHA-256 verified | **28 s** |
+| Runtime download | `runtime --download`, 2.3 GB on disk | **24 s** |
+| `pd-doctor.sh` | static verdict on the APK | **0.8 s** |
+| `pd-fast.sh` (1 tab) | sway up → launch → first frame → OCR | **32 s** |
+| **Cold → first screenshot** | everything above, from an empty machine | **≈ 84 s** |
+| `pd-fast.sh` (N tabs) | + ~29 s per additional tab (kill + relaunch cycle) | **~29 s/tab** |
+
+After the one-time warm snapshot (`pd-warm.sh save`), a new session is **restore + `pd-fast.sh` only** = tens of seconds, with **no network**.
+
+Two bugs found *by doing this measurement* (and fixed here):
+
+- **`/tmp/pengudroid-art-*` leak:** every launch/`kill -9` leaves a **393 MB** directory behind. 13 launches = **5 GB** of dead disk, after which the next boot fails with no clear cause. `pd-fast.sh` now reaps them before and after every launch; `pd-warm.sh load` reaps them too. *(Reclaimed 5.0 GB on the test box.)*
+- **Unverified 446 MB download + missing `tesseract` check:** a truncated AppImage failed with a confusing exec error minutes later, and a missing `tesseract` silently produced an **empty** OCR proof file. The download is now SHA-256 pinned with `--retry`, and OCR warns loudly instead of writing nothing.
 
 ---
 

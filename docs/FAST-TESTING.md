@@ -4,10 +4,12 @@ The core idea: **climb a ladder of test layers, cheapest first, and stop at the 
 
 ```
 rung 4  real device / interactive Wayland   taps, mic, playback      minutes  (only if needed)
-rung 3  PenguDroid headless UI              boot + render + no crash 1-3 min
+rung 3  PenguDroid headless UI              boot + render + no crash ~32 s cold, ~29 s/tab
 rung 2  host-side engine harness            the engine's actual output seconds
 rung 1  static artifact checks              JNI/ABI/manifest/doctor   < 1 s
 ```
+
+> Measured, not guessed: cold start → first screenshot is **~84 s** (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). After a warm snapshot, rung 3 is seconds, offline.
 
 ---
 
@@ -137,13 +139,15 @@ grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL|Unable to start' /tm
 
 ---
 
-## Wall-clock budget (target)
+## Wall-clock budget (measured on a fresh container)
 
-| rung | target | if it's taking longer |
-|------|--------|----------------------|
-| 1 static | < 10 s | you're over-thinking |
-| 2 engine | < 2 min | check cargo cache / prebuilt `.a` |
-| 3 headless UI | < 3 min | is the runtime warm? are you re-downloading? |
+| rung | measured | if it's taking longer |
+|------|----------|----------------------|
+| 1 static | < 1 s | you're over-thinking |
+| 2 engine | seconds | check cargo cache / prebuilt `.a` |
+| 3 headless UI | ~32 s cold, ~29 s/tab | is the runtime warm? is `/tmp/pengudroid-art-*` filling the disk? |
 | 4 device | n/a | may be unavailable — that's allowed |
 
-If you're past 10 minutes and haven't done rung 1, **stop and go do rung 1.**
+Full cold path (download + runtime + doctor + first screenshot): **~84 s**. If you're past ~2 minutes and haven't done rung 1, **stop and go do rung 1.**
+
+> Watch `/tmp` — each launch leaks a **393 MB** `/tmp/pengudroid-art-*` dir. `pd-fast.sh` reaps them; if you drive PenguDroid by hand, clean them yourself or the next boot fails with no clear reason.

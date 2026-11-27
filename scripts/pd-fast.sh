@@ -10,7 +10,8 @@
 # Env:
 #   APPIMAGE       path to PenduDroid AppImage (auto-downloaded if missing)
 #   RUNTIME_CACHE  where the 2.3 GB runtime lives (default ~pengu/.cache/pengudroid)
-#   MODE           headless output size (default 900x1600)
+#   MODE           headless output size (default 720x1280 — what the gleshim
+#                  actually reports; setting it larger does NOT raise resolution)
 #   WAIT_FIRST     seconds to wait for the first frame (default 45)
 #   SKIP_INSTALL   1 = AppImage+runtime already present, don't touch
 set -euo pipefail
@@ -36,7 +37,7 @@ PENGHOME="${PENGHOME:-/home/pengu}"
 PENGU_USER="${PENGU_USER:-pengu}"
 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-pengu}"
 WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
-MODE="${MODE:-900x1600}"
+MODE="${MODE:-720x1280}"
 WAIT_FIRST="${WAIT_FIRST:-45}"
 SKIP_INSTALL="${SKIP_INSTALL:-0}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -44,11 +45,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 log(){ echo "[pd-fast] $*"; }
 
 # ---------------------------------------------------------------- 0. deps
+# BUGFIX: tesseract was used for OCR but never checked for. If it was missing,
+# the .txt proof file came out EMPTY while the run looked "successful".
 need(){ command -v "$1" >/dev/null 2>&1 || { log "installing deps (missing $1)"; \
   DEBIAN_FRONTEND=noninteractive apt-get update -qq && \
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sway grim wlr-randr mesa-utils \
     libegl1 libgles2 imagemagick tesseract-ocr curl unzip >/dev/null; }; }
-need sway; need convert; need curl
+need sway; need convert; need curl; need tesseract
 
 # ---------------------------------------------------------------- 1. user
 if ! id "$PENGU_USER" >/dev/null 2>&1; then
@@ -58,10 +61,20 @@ fi
 
 # ---------------------------------------------------------------- 2. AppImage (cached)
 if [ "$SKIP_INSTALL" != "1" ] && [ ! -x "$APPIMAGE" ]; then
-  log "downloading PenguDroid 0.3.0 AppImage (~450 MB, cached after this)"
+  log "downloading PenguDroid 0.3.0 AppImage (~446 MB, cached after this)"
   mkdir -p "$(dirname "$APPIMAGE")"
-  curl -L --fail -o "$APPIMAGE.tmp" \
+  # BUGFIX: verify the pinned SHA-256. A truncated/corrupt 446 MB download
+  # otherwise fails much later with a confusing exec error. --retry survives
+  # the release-asset redirect dropping a connection.
+  EXPECT_SHA="dc3fa8c18b305dec2ecc256ad7ec68fd1f210c0501e14eafc8bbddbb11bef064"
+  curl -L --fail --retry 3 --retry-delay 2 -o "$APPIMAGE.tmp" \
     https://github.com/denizomer10/PenguDroid/releases/download/v0.3.0/PenguDroid-0.3.0-x86_64.AppImage
+  GOT_SHA="$(sha256sum "$APPIMAGE.tmp" | awk '{print $1}')"
+  if [ "$GOT_SHA" != "$EXPECT_SHA" ]; then
+    log "SHA-256 MISMATCH on AppImage: got $GOT_SHA want $EXPECT_SHA"
+    rm -f "$APPIMAGE.tmp"; exit 1
+  fi
+  log "AppImage SHA-256 verified"
   mv "$APPIMAGE.tmp" "$APPIMAGE"; chmod +x "$APPIMAGE"
 fi
 [ -x "$APPIMAGE" ] || { log "AppImage not executable: $APPIMAGE"; exit 1; }
@@ -106,6 +119,16 @@ fi
 chmod 444 "$STAGED"
 
 # ---------------------------------------------------------------- 6. screenshot helper
+# BUGFIX (big): every launch/`kill -9` leaves a /tmp/pengudroid-art-* dir of
+# ~393 MB behind. Across many runs that silently fills /tmp and the NEXT boot
+# fails for no obvious reason. Reap stale ones before each launch.
+reap(){ for d in /tmp/pengudroid-art-*; do
+          [ -d "$d" ] || continue
+          # skip any dir a live pengudroid still holds open
+          if ! lsof +D "$d" >/dev/null 2>&1; then rm -rf "$d" 2>/dev/null || true; fi
+        done; rm -rf /tmp/pengudroid-libs/* 2>/dev/null || true; }
+reap
+
 shot(){
   local tab="$1" name="$2"
   if [ -n "$TAB_FILE" ] && [ -f "$TAB_FILE" ]; then
@@ -114,6 +137,7 @@ shot(){
   # kill previous launch (safe: no self-match, match by appimage argv)
   for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
   sleep 2
+  reap
   rm -rf "$OUT/frames"; mkdir -p "$OUT/frames"
   # the app runs as the app user, so the frame-dump dir MUST be writable by it
   chown -R "$PENGU_USER" "$OUT" 2>/dev/null || true
@@ -138,7 +162,13 @@ shot(){
   if [ -z "$f" ]; then log "NO FRAME for $name (check $OUT/launch-$name.log)"; return 1; fi
   convert "$f" "$OUT/$name.png"
   log "shot: $OUT/$name.png"
-  tesseract "$OUT/$name.png" stdout 2>/dev/null | grep -vE '^\s*$' | sed 's/^/    /' > "$OUT/$name.txt" || true
+  # OCR is the PROOF artifact (e.g. a string only reachable after native init).
+  # BUGFIX: warn loudly instead of silently writing an empty proof file.
+  if ! tesseract "$OUT/$name.png" stdout 2>/dev/null | grep -vE '^\s*$' | sed 's/^/    /' > "$OUT/$name.txt"; then
+    log "WARN: OCR failed for $name (tesseract error) — .txt proof is empty"
+  elif [ ! -s "$OUT/$name.txt" ]; then
+    log "WARN: OCR produced no text for $name — .txt proof is empty"
+  fi
 }
 
 # ---------------------------------------------------------------- 7. drive tabs
@@ -149,6 +179,7 @@ for i in "${!TABARR[@]}"; do
 done
 # leave the app running with the first tab, or stop? stop to be clean.
 for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
+reap
 
 log "done. screenshots in $OUT"
 log "grep for native errors:  grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL' $OUT/launch-*.log"

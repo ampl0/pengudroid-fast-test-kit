@@ -87,6 +87,9 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 | `tap` returns Ack but nothing happens | headless has no input focus | drive state via prefs + relaunch (Step 4) |
 | shell dies with exit 137 | `pkill -f` matched your own shell | scope kills with `pgrep -u pengu`, kill by PID |
 | no frames produced | dump env not set / app didn't reach first frame | set `PENGUDROID_DUMP_FRAME`, check log |
+| next boot fails with no clear error after a dozen runs | ~5 GB of leaked `/tmp/pengudroid-art-*` (393 MB each) | reap them; `pd-fast.sh`/`pd-warm.sh` do it automatically |
+| AppImage exec error minutes after download | truncated 446 MB download | re-download; the pinned SHA-256 + `--retry` now catch this |
+| `tabN.txt` proof is empty | `tesseract` missing (was never checked) | install `tesseract-ocr`; the script now warns instead of writing nothing |
 
 ## Do / Don't
 
@@ -100,4 +103,4 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 
 ## Time budget
 
-Static < 10 s · engine < 2 min · UI < 3 min. **If you're past 10 min without a static check, stop and do the static check.**
+Measured cold path: **~84 s** (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). Rung 3 is ~32 s, not minutes. Static < 1 s · engine seconds · UI ~32 s. **If you're past ~2 min without a static check, stop and do the static check.**

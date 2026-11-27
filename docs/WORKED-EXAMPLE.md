@@ -44,18 +44,25 @@ $ scripts/pd-jni-check.sh goftar-bundled-v4.1.apk
 VERDICT: JNI symbols look consistent.
 ```
 
-## Runtime verification (1 m 42 s for all 4 screens)
+## Runtime verification (measured)
 
-With the runtime warm, one command captured every tab:
+With the runtime warm, one command captures every tab. Measured on a fresh container after a full teardown:
 
 ```bash
+# cold: nothing but a fresh box
+time scripts/pd-fast.sh /tmp/goftar-bundled.apk --tabs 3 --out /tmp/coldtest/shots
+# real  0m32.450s   (sway from zero + APK staging + launch + first frame + OCR)
+
+# warm: all four tabs, one launch each
 time SKIP_INSTALL=1 scripts/pd-fast.sh goftar-bundled-v4.1.apk \
   --tabs 0,1,2,3 \
   --out /tmp/shots \
   --tab-key tab \
   --tab-file /home/pengu/.local/share/pengudroid/data/dev.goftar.app/shared_prefs/tinyasr.xml
-# real  1m42.205s   (4 launches, one per tab)
+# ~29 s per tab (4 launches, one per tab)
 ```
+
+Full cold path — AppImage download (28 s) + 2.3 GB runtime (24 s) + doctor (0.8 s) + first screenshot (32 s) — lands at **~84 s from an empty machine to a verified frame**.
 
 Output: `tab0.png … tab3.png`, each 720×1280, all four distinct, plus OCR `.txt` and a `launch-tabN.log` per run.
 

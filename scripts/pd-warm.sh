@@ -31,6 +31,7 @@ case "$ACTION" in
     ;;
   save)
     echo "saving warm snapshot -> $ARCHIVE"
+    # do NOT snapshot /tmp/pengudroid-art-* (393 MB each, not part of warm state)
     tar --zstd -cf "$ARCHIVE" -C / \
       "${paths[@]#/}" 2>/dev/null || \
     tar -cf "$ARCHIVE" -C / "${paths[@]#/}"
@@ -42,6 +43,8 @@ case "$ACTION" in
     echo "restoring $ARCHIVE ..."
     tar -xf "$ARCHIVE" -C /
     chmod +x "$APPIMAGE" 2>/dev/null || true
+    # reap leaked per-launch dirs from any earlier life on this box
+    for d in /tmp/pengudroid-art-*; do [ -d "$d" ] && rm -rf "$d" 2>/dev/null || true; done
     echo "OK. Restart sway if needed:  pd-fast.sh <apk> --tabs 0,1,2,3"
     ;;
   *) echo "usage: pd-warm.sh save-or-load-or-size [archive]"; exit 2;;

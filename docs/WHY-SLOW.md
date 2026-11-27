@@ -109,11 +109,13 @@ What the session *should* have done:
 2. If link-time  -> pd-jni-check.sh, fix symbol names, rebuild.  (< 5 min)
 3. If "engine wrong output" -> host-side verifier, NO Android.   (< 5 min)
 4. Warm-load the runtime (pd-warm.sh load).                      (seconds)
-5. pd-jni-check + pd-fast -> screenshots of all tabs + OCR.      (~2 min)
+5. pd-jni-check + pd-fast -> screenshots of all tabs + OCR.      (~32 s first tab)
 6. Only NOW, if you still need taps/mic/playback: real device.   (unavoidable)
 ```
 
 The original session interleaved these badly: it booted emulators before static checks, hit documented walls, and repeatedly re-downloaded. Most of the elapsed time came from **step ordering**, not from the actual fix.
+
+And the *actual machine* is faster than the session assumed. A measured teardown→reinstall→first-screenshot on a fresh container is **~84 s total** (AppImage 28 s, runtime 24 s, doctor 0.8 s, launch 32 s) — not the 5–16 minutes an anxious agent budgets for. Correct the mental model downward: rung 3 is a ~30-second operation, so there is no excuse for skipping rung 1.
 
 ---
 
@@ -126,3 +128,4 @@ The original session interleaved these badly: it booted emulators before static 
 5. **Never `pkill -f <name>`** from a shell that mentions `<name>`.
 6. **Test the engine on the host** whenever the question isn't about UI.
 7. **Batch fixes** so you don't pay a launch cycle per typo.
+8. **Watch `/tmp`.** Each PenguDroid launch leaks a **393 MB** `/tmp/pengudroid-art-*` dir; a dozen runs = ~5 GB and the next boot fails for no visible reason. `pd-fast.sh`/`pd-warm.sh` now reap them.

@@ -26,6 +26,7 @@ Print this. Every item here is a launch cycle you don't have to pay for.
 - [ ] `XDG_RUNTIME_DIR` exists, mode 700, owned by the app user.
 - [ ] `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe` exported.
 - [ ] `PENGUDROID_DUMP_FRAME` + `PENGUDROID_DUMP_FRAME_EVERY` set (so you can *see* the result).
+- [ ] No leaked `/tmp/pengudroid-art-*` dirs piling up (393 MB each; `pd-fast.sh` reaps them, but check `df -h /tmp` if you launch by hand).
 
 ## D. Killing processes (do this safely)
 
