@@ -89,6 +89,7 @@ scripts/
   pd-doctor.sh      # ~1s "can it run here?" — manifest, ABIs, libs, verdict
   pd-jni-check.sh   # static JNI/ABI symbol check — run FIRST, <1s
   pd-fast.sh        # one-shot: install + sway + launch + screenshot tabs + OCR
+  pd-boot-time.sh   # stage-by-stage boot timing (art-libs → host → first frame / TTFF)
   pd-warm.sh        # snapshot/restore the AppImage + runtime (kill the re-download)
 docs/
   WHY-SLOW.md       # honest post-mortem: what wasted time and why

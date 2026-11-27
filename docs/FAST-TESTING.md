@@ -150,4 +150,37 @@ grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL|Unable to start' /tm
 
 Full cold path (download + runtime + doctor + first screenshot): **~84 s**. If you're past ~2 minutes and haven't done rung 1, **stop and go do rung 1.**
 
+### Boot time, decomposed (rung 3)
+
+`pd-fast.sh` gives you one wall number for the whole run. When *boot time itself* is the
+question — or you need to know **where** the seconds go — use `pd-boot-time.sh`, which
+stamps each stage as it appears in the launch log:
+
+```bash
+scripts/pd-boot-time.sh <app.apk> --name myapp
+```
+
+Measured on goftar (x86_64, no GPU, llvmpipe):
+
+| stage | at (s) | Δ (s) | what it is |
+|---|---|---|---|
+| launch start | 0.00 | 0.00 | `AppImage --cli launch` begins |
+| art-libs ready | 9.28 | 9.28 | guest libs materialised into `/tmp/pengudroid-art-*` (I/O-heavy) |
+| guest bootstrap | 16.22 | 6.94 | ART guest loader has run |
+| main Looper | 25.23 | 9.01 | apphost main thread + Looper up |
+| ActivityThread | 26.18 | 0.95 | `ActivityThread.attach()` done |
+| activity host ready | 31.86 | 5.68 | host ready to run activities |
+| **first frame (TTFF)** | **32.08** | **0.22** | a frame was drawn → **time to first frame** |
+
+**TTFF ≈ 32 s, repeatable to ±0.5 s.** The reading to take away: **~31.9 s is runtime
+bring-up and only ~0.2 s is drawing the frame** — boot is nearly all fixed per-launch
+overhead, not the app. So optimising the AppImage/runtime (cache, warm snapshot, faster
+art-libs materialisation) is where boot speed lives; the app's own first draw is noise.
+
+On a **crash-on-launch** app the table instead shows the **last stage reached**. YTCache
+reaches `ActivityThread` at 30.3 s but never `activity host ready`, and produces no frame —
+which localises the failure to "died while starting the activity", not "runtime never came up."
+
+Each run appends a TSV row to `/tmp/pd-boot-time/timings.tsv` so runs compare cleanly.
+
 > Watch `/tmp` — each launch leaks a **393 MB** `/tmp/pengudroid-art-*` dir. `pd-fast.sh` reaps them; if you drive PenguDroid by hand, clean them yourself or the next boot fails with no clear reason.

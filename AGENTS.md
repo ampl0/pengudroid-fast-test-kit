@@ -67,6 +67,37 @@ grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL|Unable to start' /tm
 - A crash line → fix it, but **batch all fixes** before relaunching.
 - No frame produced → check the log; usually a stage/ABI/permission problem.
 
+## Step 4b — how long did it take to boot? (when the clock matters)
+
+`pd-fast.sh` prints one wall-clock number for the whole run. When the question is
+**"how fast does this app boot here"** — or you need to see *where* the time goes —
+use the stage timer instead:
+
+```bash
+scripts/pd-boot-time.sh <app.apk> --name myapp --timeout 90
+```
+
+It launches exactly like `pd-fast.sh` but, instead of waiting for a screenshot,
+it stamps each boot stage as the marker appears in the launch log:
+
+```
+  stage                     at(s) delta(s)
+  launch start               0.00     0.00
+  art-libs ready             9.28     9.28   # guest libs materialised (I/O-heavy)
+  guest bootstrap           16.22     6.94   # ART guest loader ran
+  main Looper               25.23     9.01   # apphost main thread up
+  ActivityThread            26.18     0.95   # attach() done
+  activity host ready       31.86     5.68   # ready to run activities
+  first frame (TTFF)        32.08     0.22   # a frame was drawn  == TTFF
+```
+
+- **TIME TO FIRST FRAME** is the number to quote for "boot time". Measured here: **~32 s**
+  (repeatable to ±0.5 s) — the entire cost is runtime bring-up, not the frame itself.
+- On a **crash-on-launch** app the table shows the **last stage reached** and then `-`.
+  Example: YTCache reaches `ActivityThread` at 30.3 s, never reaches `activity host ready`,
+  no frame → it died inflating its `<WebView>`, which localises the failure to a stage.
+- Each run appends one TSV row to `/tmp/pd-boot-time/timings.tsv` for comparison across runs.
+
 ## Step 5 — the honest boundary
 
 Headless **cannot** do: taps/clicks, microphone, video playback, window presentation. If the task needs these:
@@ -87,6 +118,8 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 | `tap` returns Ack but nothing happens | headless has no input focus | drive state via prefs + relaunch (Step 4) |
 | shell dies with exit 137 | `pkill -f` matched your own shell | scope kills with `pgrep -u pengu`, kill by PID |
 | no frames produced | dump env not set / app didn't reach first frame | set `PENGUDROID_DUMP_FRAME`, check log |
+| "how fast does it boot?" — no number available | `pd-fast.sh` gives only whole-run wall clock | run `pd-boot-time.sh`; quote **TIME TO FIRST FRAME**, not the run total |
+| boot timer reports every stage as `-` after ~0.1 s | deadline computed via `print` lost precision (scientific notation) | use `printf "%.3f"` for the deadline (fixed in `pd-boot-time.sh`) |
 | next boot fails with no clear error after a dozen runs | ~5 GB of leaked `/tmp/pengudroid-art-*` (393 MB each) | reap them; `pd-fast.sh`/`pd-warm.sh` do it automatically |
 | AppImage exec error minutes after download | truncated 446 MB download | re-download; the pinned SHA-256 + `--retry` now catch this |
 | `tabN.txt` proof is empty | `tesseract` missing (was never checked) | install `tesseract-ocr`; the script now warns instead of writing nothing |
@@ -104,3 +137,5 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 ## Time budget
 
 Measured cold path: **~84 s** (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). Rung 3 is ~32 s, not minutes. Static < 1 s · engine seconds · UI ~32 s. **If you're past ~2 min without a static check, stop and do the static check.**
+
+**Boot time (TTFF), measured with `pd-boot-time.sh`:** ~32 s, of which *~31.9 s is runtime bring-up* (art-libs 9.3 s + guest bootstrap 6.9 s + main Looper 9.0 s + activity host 5.7 s) and only **~0.2 s** is drawing the frame. So "boot" here is almost entirely fixed overhead you pay once per launch — not the app's own startup.
