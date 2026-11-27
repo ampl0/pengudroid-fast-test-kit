@@ -4,7 +4,7 @@ A field-tested toolkit for the situation: **you have an APK in a headless Linux 
 
 This repo is a companion to [`ampl0/pengudroid-colab-guide`](https://github.com/ampl0/pengudroid-colab-guide). That guide explains *how* to run an APK under PenguDroid. **This repo is about what an agent gets wrong when it does that, and how to not waste time.**
 
-It exists because a real session took far longer than it should have. The post-mortem is in [`docs/WHY-SLOW.md`](docs/WHY-SLOW.md), and a full run-through of the real app it was built from is in [`docs/WORKED-EXAMPLE.md`](docs/WORKED-EXAMPLE.md) (with screenshots). Read `WHY-SLOW.md` first if you only read one thing.
+It exists because a real session took far longer than it should have. The post-mortem is in [`docs/WHY-SLOW.md`](docs/WHY-SLOW.md), and a full run-through of the real app it was built from is in [`docs/WORKED-EXAMPLE.md`](docs/WORKED-EXAMPLE.md) (with screenshots). A second, opposite case — where the static check correctly says *stop* — is in [`docs/WORKED-EXAMPLE-YTCACHE.md`](docs/WORKED-EXAMPLE-YTCACHE.md). Read `WHY-SLOW.md` first if you only read one thing.
 
 > **Status of this repo:** every script here was run end-to-end on the case in `docs/WORKED-EXAMPLE.md` — 4 screens captured, native engine verified. **Measured cold start → first screenshot: ~84 s** on a fresh container (see the table below). It's not theory, and it's not an estimate.
 
@@ -95,6 +95,7 @@ docs/
   FAST-TESTING.md   # the layered testing strategy, with copy-paste commands
   CHECKLISTS.md     # pre-flight checklist so you never waste a launch cycle
   WORKED-EXAMPLE.md # the goftar case, start to finish, with screenshots
+  WORKED-EXAMPLE-YTCACHE.md # the YTCache case: static check says "stop", and why that's a win
   UI-TOOL-LANDSCAPE.md # survey: the 2026 UI tools for agents (browser/desktop/mobile), from primary sources
 examples/
   goftar/screenshots/  # real captured frames + OCR from the worked example

@@ -120,3 +120,10 @@ That is a *runtime* bug (a Java field declared `TextView` but assigned a `Linear
 - **No taps.** Headless PenguDroid does not deliver input, so tab switching was done by writing the `tab` preference and relaunching. The screenshots above are the real UI, but no click ever happened.
 - **No microphone.** Recording/live transcription could not be exercised in this environment.
 - Those two are why rung 4 (real device) exists. Everything else — boot, render, native engine init, all four screens — is genuinely verified here.
+
+---
+
+**The contrasting case:** [`WORKED-EXAMPLE-YTCACHE.md`](WORKED-EXAMPLE-YTCACHE.md) shows the toolkit
+giving the *opposite* verdict — a released APK whose static rung says "this needs a WebView provider
+you don't host", so the launch is predicted to fail and does. Same lesson from the other side: read
+the cheap rung first.
