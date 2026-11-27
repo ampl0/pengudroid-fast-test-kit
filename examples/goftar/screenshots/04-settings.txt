@@ -1,0 +1,18 @@
+    oftar
+    On-device speech to text
+    ON DEVICE
+    MODEL & LANGUAGE
+    What the engine listens in
+    A pack is a single .tzf file. This build can also
+    download packs from the project's releases.
+    fa.tzf
+    LANGUAGE
+    Auto (all languages)
+    fa.tzf - VAD ok
+    Import models Remove models
+    Download model packs Refresh list
+    The Persian model and the voice activity detector are
+    built into this APK. Nothing to download, nothing to
+    import.
+    A = aos
+    Text Queue Keyboard Settings

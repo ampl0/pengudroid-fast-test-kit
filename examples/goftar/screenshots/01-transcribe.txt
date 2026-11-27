@@ -1,0 +1,12 @@
+    oftar ON DEVICE
+    On-device speech to text
+    e, or pick an audio or video
+    ing is transcribed on this
+    D Fil fle Liv
+    Transcript & captions
+    Your transcript will appear here.
+    QO Copy a, Share
+    TXT SRT SRT words VIT J:
+    — —
+    = -
+    Queue Keyboard Settings

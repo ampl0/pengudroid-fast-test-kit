@@ -1,0 +1,15 @@
+    oftar
+    On-device speech to text
+    ON DEVICE
+    Queue
+    0 in the queue - 0 done
+    Clear finished
+    Nothing queued yet. Add an audio or video file, or
+    record a note.
+    HOW THE QUEUE WORKS
+    Queue and transcripts live in the app’s private
+    storage. A job keeps its plan and words after every
+    segment, so a killed process resumes instead of
+    starting over.
+    2 = aos
+    Text Queue Keyboard Settings

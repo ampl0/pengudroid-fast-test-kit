@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# pd-fast.sh — one-shot: bring up PenguDroid headless and capture an app's first screens.
+#
+# This is the "fast path". It does in ONE command what takes ~10 manual steps:
+#   install (cached) -> runtime (cached) -> sway -> launch -> wait -> screenshot -> OCR
+#
+# Usage:
+#   pd-fast.sh /path/to/app.apk [--tabs 0,1,2,3] [--out /tmp/shots] [--tab-key tab] [--tab-file <path-to-prefs.xml>]
+#
+# Env:
+#   APPIMAGE       path to PenduDroid AppImage (auto-downloaded if missing)
+#   RUNTIME_CACHE  where the 2.3 GB runtime lives (default ~pengu/.cache/pengudroid)
+#   MODE           headless output size (default 900x1600)
+#   WAIT_FIRST     seconds to wait for the first frame (default 45)
+#   SKIP_INSTALL   1 = AppImage+runtime already present, don't touch
+set -euo pipefail
+
+APK="${1:?usage: pd-fast.sh <app.apk> --tabs 0,1,2,3 --out DIR}"
+shift || true
+TABS="0"
+OUT="/tmp/shots"
+TAB_KEY="tab"
+TAB_FILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tabs) TABS="$2"; shift 2;;
+    --out)  OUT="$2";  shift 2;;
+    --tab-key) TAB_KEY="$2"; shift 2;;
+    --tab-file) TAB_FILE="$2"; shift 2;;
+    *) echo "unknown arg: $1" >&2; exit 2;;
+  esac
+done
+
+APPIMAGE="${APPIMAGE:-/opt/pengudroid/PenguDroid-0.3.0-x86_64.AppImage}"
+PENGHOME="${PENGHOME:-/home/pengu}"
+PENGU_USER="${PENGU_USER:-pengu}"
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-pengu}"
+WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+MODE="${MODE:-900x1600}"
+WAIT_FIRST="${WAIT_FIRST:-45}"
+SKIP_INSTALL="${SKIP_INSTALL:-0}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+log(){ echo "[pd-fast] $*"; }
+
+# ---------------------------------------------------------------- 0. deps
+need(){ command -v "$1" >/dev/null 2>&1 || { log "installing deps (missing $1)"; \
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq && \
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sway grim wlr-randr mesa-utils \
+    libegl1 libgles2 imagemagick tesseract-ocr curl unzip >/dev/null; }; }
+need sway; need convert; need curl
+
+# ---------------------------------------------------------------- 1. user
+if ! id "$PENGU_USER" >/dev/null 2>&1; then
+  log "creating non-root user $PENGU_USER"
+  useradd -m -s /bin/bash "$PENGU_USER"
+fi
+
+# ---------------------------------------------------------------- 2. AppImage (cached)
+if [ "$SKIP_INSTALL" != "1" ] && [ ! -x "$APPIMAGE" ]; then
+  log "downloading PenguDroid 0.3.0 AppImage (~450 MB, cached after this)"
+  mkdir -p "$(dirname "$APPIMAGE")"
+  curl -L --fail -o "$APPIMAGE.tmp" \
+    https://github.com/denizomer10/PenguDroid/releases/download/v0.3.0/PenguDroid-0.3.0-x86_64.AppImage
+  mv "$APPIMAGE.tmp" "$APPIMAGE"; chmod +x "$APPIMAGE"
+fi
+[ -x "$APPIMAGE" ] || { log "AppImage not executable: $APPIMAGE"; exit 1; }
+
+# ---------------------------------------------------------------- 3. runtime (cached)
+if [ "$SKIP_INSTALL" != "1" ]; then
+  if ! sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --status 2>/dev/null | grep -qi 'runtime:'; then
+    log "preparing runtime (~2.3 GB one-time; cached afterwards) — this is the slow part"
+    sudo -u "$PENGU_USER" env HOME="$PENGHOME" "$APPIMAGE" --cli runtime --download
+  else
+    log "runtime already present (skipping 2.3 GB)"
+  fi
+fi
+
+# ---------------------------------------------------------------- 4. sway (idempotent)
+PIDS=$(pgrep -u "$PENGU_USER" -x sway 2>/dev/null || true)
+if [ -z "$PIDS" ]; then
+  log "starting headless sway ($WAYLAND_DISPLAY)"
+  sudo -u "$PENGU_USER" bash -c "
+    export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR'
+    mkdir -p \"\$XDG_RUNTIME_DIR\" && chmod 700 \"\$XDG_RUNTIME_DIR\"
+    cat > /tmp/sway.conf <<EOF
+output * bg #1b1b1f solid_color
+default_border none
+default_floating_border none
+font pango:DejaVu Sans 10
+EOF
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+      setsid sway -c /tmp/sway.conf > /tmp/sway.log 2>&1 < /dev/null &
+  "
+  sleep 5
+  sudo -u "$PENGU_USER" bash -c "export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY'; wlr-randr --output HEADLESS-1 --custom-mode '$MODE'" 2>/dev/null || true
+fi
+
+# ---------------------------------------------------------------- 5. stage APK read-only
+# ART REFUSES writable APKs. This is pitfall #2 and it costs a whole launch cycle.
+mkdir -p /opt/apks
+STAGED="/opt/apks/$(basename "$APK")"
+if [ "$(readlink -f "$APK")" != "$(readlink -f "$STAGED" 2>/dev/null)" ]; then
+  cp -f "$APK" "$STAGED"
+fi
+chmod 444 "$STAGED"
+
+# ---------------------------------------------------------------- 6. screenshot helper
+shot(){
+  local tab="$1" name="$2"
+  if [ -n "$TAB_FILE" ] && [ -f "$TAB_FILE" ]; then
+    sed -i "s/name=\"$TAB_KEY\" value=\"[0-9]*\"/name=\"$TAB_KEY\" value=\"$tab\"/" "$TAB_FILE" || true
+  fi
+  # kill previous launch (safe: no self-match, match by appimage argv)
+  for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
+  sleep 2
+  rm -rf "$OUT/frames"; mkdir -p "$OUT/frames"
+  # the app runs as the app user, so the frame-dump dir MUST be writable by it
+  chown -R "$PENGU_USER" "$OUT" 2>/dev/null || true
+  chmod -R 777 "$OUT" 2>/dev/null || true
+  sudo -u "$PENGU_USER" bash -c "
+    export HOME='$PENGHOME' XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY'
+    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+    export PENGUDROID_DUMP_FRAME='$OUT/frames/frame.ppm' PENGUDROID_DUMP_FRAME_EVERY=3
+    cd '$(dirname "$APPIMAGE")'
+    exec setsid './$(basename "$APPIMAGE")' --cli launch '$STAGED'
+  " > "$OUT/launch-$name.log" 2>&1 &
+  # wait for first frame
+  local i f
+  for i in $(seq 1 "$WAIT_FIRST"); do
+    f=$(ls -t "$OUT"/frames/*.ppm 2>/dev/null | head -1 || true)
+    [ -n "$f" ] && break
+    sleep 1
+  done
+  # let it settle a few seconds so the frame is the final UI, not a splash
+  sleep 5
+  f=$(ls -t "$OUT"/frames/*.ppm 2>/dev/null | head -1 || true)
+  if [ -z "$f" ]; then log "NO FRAME for $name (check $OUT/launch-$name.log)"; return 1; fi
+  convert "$f" "$OUT/$name.png"
+  log "shot: $OUT/$name.png"
+  tesseract "$OUT/$name.png" stdout 2>/dev/null | grep -vE '^\s*$' | sed 's/^/    /' > "$OUT/$name.txt" || true
+}
+
+# ---------------------------------------------------------------- 7. drive tabs
+mkdir -p "$OUT"
+IFS=',' read -ra TABARR <<< "$TABS"
+for i in "${!TABARR[@]}"; do
+  shot "${TABARR[$i]}" "tab${TABARR[$i]}"
+done
+# leave the app running with the first tab, or stop? stop to be clean.
+for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do kill -9 "$p" 2>/dev/null || true; done
+
+log "done. screenshots in $OUT"
+log "grep for native errors:  grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL' $OUT/launch-*.log"

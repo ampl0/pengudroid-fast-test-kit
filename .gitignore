@@ -1,0 +1,13 @@
+# snapshots / big artifacts
+*.tar.zst
+*.tar.gz
+*.tar.zstd
+pengudroid-warm.tar*
+
+# runtime caches (never commit)
+.cache/
+prefixes/
+
+# OS noise
+.DS_Store
+Thumbs.db

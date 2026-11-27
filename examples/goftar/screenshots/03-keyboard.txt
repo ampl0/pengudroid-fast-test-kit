@@ -1,0 +1,18 @@
+    oftar
+    On-device speech to text
+    ON DEVICE
+    VOICE KEYBOARD
+    Dictate into any app
+    Get the keyboard working
+    ¥ Microphone permission
+    ¥ Model pack installed
+    o Keyboard enabled in Settings
+    o Keyboard selected
+    Not enabled. Settings — System —
+    Languages & input — On-screen keyboard,
+    enable “tinyasr voice keyboard”, then switch
+    to it in any text field.
+    Enable keyboard Switch keyboard
+    Try the keyboard here...
+    B = +;
+    Text Queue Keyboard Settings
