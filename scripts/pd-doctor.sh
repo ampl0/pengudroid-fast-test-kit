@@ -12,11 +12,17 @@
 set -euo pipefail
 
 APK="${1:?usage: pd-doctor.sh app.apk}"
-APPIMAGE="${APPIMAGE:-/opt/pengudroid/PenguDroid-0.3.0-x86_64.AppImage}"
-PENGHOME="${PENGHOME:-/home/pengu}"
-PENGU_USER="${PENGU_USER:-pengu}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/pd-common.sh"
 
-[ -x "$APPIMAGE" ] || { echo "PenguDroid AppImage not found/executable: $APPIMAGE"; exit 1; }
+# BUGFIX (naive space): this used to assume the AppImage and the `pengu` user
+# already existed, so the "run the static rung first" order died instantly on a
+# fresh machine with "AppImage not found". Only pd-fast.sh bootstrapped. Now the
+# doctor bootstraps what it needs (user + AppImage) and stays cheap: it does NOT
+# pull the 2.3 GB runtime, because inspecting an APK doesn't need a boot.
+ensure_user
+ensure_appimage
+
 [ -f "$APK" ] || { echo "no such APK: $APK"; exit 1; }
 
 # doctor needs the user's cache (the runtime tree). Run as the app user.

@@ -120,6 +120,7 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 | no frames produced | dump env not set / app didn't reach first frame | set `PENGUDROID_DUMP_FRAME`, check log |
 | "how fast does it boot?" — no number available | `pd-fast.sh` gives only whole-run wall clock | run `pd-boot-time.sh`; quote **TIME TO FIRST FRAME**, not the run total |
 | boot timer reports every stage as `-` after ~0.1 s | deadline computed via `print` lost precision (scientific notation) | use `printf "%.3f"` for the deadline (fixed in `pd-boot-time.sh`) |
+| `pd-doctor.sh` dies instantly: `AppImage not found` on a fresh machine | only `pd-fast.sh` bootstrapped; static rung assumed setup existed | fixed: `pd-common.sh` gives every rung `ensure_user`/`ensure_appimage` |
 | next boot fails with no clear error after a dozen runs | ~5 GB of leaked `/tmp/pengudroid-art-*` (393 MB each) | reap them; `pd-fast.sh`/`pd-warm.sh` do it automatically |
 | AppImage exec error minutes after download | truncated 446 MB download | re-download; the pinned SHA-256 + `--retry` now catch this |
 | `tabN.txt` proof is empty | `tesseract` missing (was never checked) | install `tesseract-ocr`; the script now warns instead of writing nothing |
@@ -136,6 +137,8 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 
 ## Time budget
 
-Measured cold path: **~84 s** (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). Rung 3 is ~32 s, not minutes. Static < 1 s · engine seconds · UI ~32 s. **If you're past ~2 min without a static check, stop and do the static check.**
+Measured cold path: **~84 s** on an already-set-up machine (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). Rung 3 is ~32 s, not minutes. Static < 1 s · engine seconds · UI ~32 s. **If you're past ~2 min without a static check, stop and do the static check.**
 
-**Boot time (TTFF), measured with `pd-boot-time.sh`:** ~32 s, of which *~31.9 s is runtime bring-up* (art-libs 9.3 s + guest bootstrap 6.9 s + main Looper 9.0 s + activity host 5.7 s) and only **~0.2 s** is drawing the frame. So "boot" here is almost entirely fixed overhead you pay once per launch — not the app's own startup.
+**Naive space** (bare container — no deps, AppImage, runtime or user) is **~193 s** end-to-end, and **apt deps are 104 s of it**. The static rung no longer pays that: `pd-doctor.sh` now bootstraps just the user + AppImage (via `pd-common.sh`) and gives a verdict in **~26 s cold / 0.63 s warm**, without installing `sway`/`imagemagick`/`tesseract`.
+
+**Boot time (TTFF), measured with `pd-boot-time.sh`:** ranges **~6 s (hot page cache) to ~32 s (cold/loaded)** for the same app — the frame itself is always **~0.2 s**, so the variance is all runtime bring-up (`art-libs` + `main Looper`). Quote TTFF with its cache state.

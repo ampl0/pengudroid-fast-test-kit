@@ -52,19 +52,20 @@ mkdir -p "$OUT"
 
 log(){ echo "[pd-boot] $*"; }
 
-# ---------------------------------------------------------------- preconditions
-# This script does NOT download anything: boot timing is only meaningful once the
-# expensive one-time costs are already paid. Fail early with a clean message.
-[ -x "$APPIMAGE" ] || { log "AppImage missing: $APPIMAGE (run pd-fast.sh once first to cache it)"; exit 1; }
-command -v sway >/dev/null 2>&1 || { log "sway missing (run pd-fast.sh once first to install deps)"; exit 1; }
-id "$PENGU_USER" >/dev/null 2>&1 || { log "user $PENGU_USER missing (run pd-fast.sh once first)"; exit 1; }
+# ---------------------------------------------------------------- bootstrap
+# Source the shared bootstrap so this script also works in a naive space: it
+# will fetch/verify the AppImage, create the app user, and prepare the runtime
+# only if they are missing (same one-time costs pd-fast.sh pays).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/pd-common.sh"
+ensure_cmd sway
+ensure_user
+ensure_appimage
+ensure_runtime
 
 # ---------------------------------------------------------------- cleanup helpers
-# Same leak guard as pd-fast.sh: a launch holds a ~393 MB /tmp/pengudroid-art-* dir.
-reap(){ for d in /tmp/pengudroid-art-*; do
-          [ -d "$d" ] || continue
-          if ! lsof +D "$d" >/dev/null 2>&1; then rm -rf "$d" 2>/dev/null || true; fi
-        done; rm -rf /tmp/pengudroid-libs/* 2>/dev/null || true; }
+# reap() comes from pd-common.sh (same leak guard as pd-fast.sh: a launch holds
+# a ~393 MB /tmp/pengudroid-art-* dir).
 stop_launch(){
   for p in $(pgrep -u "$PENGU_USER" -f "AppImage --cli" 2>/dev/null || true); do
     kill -9 "$p" 2>/dev/null || true
@@ -79,6 +80,15 @@ reap
 # ---------------------------------------------------------------- sway (idempotent)
 if [ -z "$(pgrep -u "$PENGU_USER" -x sway 2>/dev/null || true)" ]; then
   log "starting headless sway ($WAYLAND_DISPLAY)"
+  # write the config if pd-fast.sh hasn't (naive space: this may run first)
+  if [ ! -f /tmp/sway.conf ]; then
+    cat > /tmp/sway.conf <<EOF
+output * bg #1b1b1f solid_color
+default_border none
+default_floating_border none
+font pango:DejaVu Sans 10
+EOF
+  fi
   sudo -u "$PENGU_USER" bash -c "
     export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR'
     mkdir -p \"\$XDG_RUNTIME_DIR\" && chmod 700 \"\$XDG_RUNTIME_DIR\"

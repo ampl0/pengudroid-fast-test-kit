@@ -143,12 +143,17 @@ grep -iE 'UnsatisfiedLink|No implementation|ClassCast|FATAL|Unable to start' /tm
 
 | rung | measured | if it's taking longer |
 |------|----------|----------------------|
-| 1 static | < 1 s | you're over-thinking |
+| 1 static | < 1 s (0.08 s JNI, 0.63 s doctor warm) | you're over-thinking |
 | 2 engine | seconds | check cargo cache / prebuilt `.a` |
-| 3 headless UI | ~32 s cold, ~29 s/tab | is the runtime warm? is `/tmp/pengudroid-art-*` filling the disk? |
+| 3 headless UI | TTFF **6–32 s** (page-cache dependent), ~2 s/tab after | is the runtime warm? is `/tmp/pengudroid-art-*` filling the disk? |
 | 4 device | n/a | may be unavailable — that's allowed |
 
-Full cold path (download + runtime + doctor + first screenshot): **~84 s**. If you're past ~2 minutes and haven't done rung 1, **stop and go do rung 1.**
+**Two different "cold" numbers, don't confuse them:**
+
+- **~84 s** — cold *session* on a machine where the kit was already set up (AppImage + deps + runtime present). This is the number to optimise for day-to-day use.
+- **~193 s (3m13s)** — truly **naive space** (bare container: no deps, no AppImage, no runtime, no user). Breakdown: **apt deps 104 s** + AppImage download 12 s + first extract 33 s + runtime 11 s + launch 32 s. The 104 s apt step is the single biggest cost, and the static rung now avoids it entirely.
+
+If you're past ~2 minutes and haven't done rung 1, **stop and go do rung 1.**
 
 ### Boot time, decomposed (rung 3)
 
@@ -160,27 +165,59 @@ stamps each stage as it appears in the launch log:
 scripts/pd-boot-time.sh <app.apk> --name myapp
 ```
 
-Measured on goftar (x86_64, no GPU, llvmpipe):
+Measured on goftar (x86_64, no GPU, llvmpipe). **TTFF is I/O-bound and moves a lot with
+page-cache state** — two runs of the *same* APK on the *same* machine:
 
-| stage | at (s) | Δ (s) | what it is |
-|---|---|---|---|
-| launch start | 0.00 | 0.00 | `AppImage --cli launch` begins |
-| art-libs ready | 9.28 | 9.28 | guest libs materialised into `/tmp/pengudroid-art-*` (I/O-heavy) |
-| guest bootstrap | 16.22 | 6.94 | ART guest loader has run |
-| main Looper | 25.23 | 9.01 | apphost main thread + Looper up |
-| ActivityThread | 26.18 | 0.95 | `ActivityThread.attach()` done |
-| activity host ready | 31.86 | 5.68 | host ready to run activities |
-| **first frame (TTFF)** | **32.08** | **0.22** | a frame was drawn → **time to first frame** |
+| stage | cold-ish (s) | Δ | warm (s) | Δ | what it is |
+|---|---|---|---|---|---|
+| launch start | 0.00 | 0.00 | 0.00 | 0.00 | `AppImage --cli launch` begins |
+| art-libs ready | 9.28 | 9.28 | 1.38 | 1.38 | guest libs materialised into `/tmp/pengudroid-art-*` (I/O-heavy) |
+| guest bootstrap | 16.22 | 6.94 | 2.71 | 1.33 | ART guest loader has run |
+| main Looper | 25.23 | 9.01 | 4.24 | 1.53 | apphost main thread + Looper up |
+| ActivityThread | 26.18 | 0.95 | 4.46 | 0.22 | `ActivityThread.attach()` done |
+| activity host ready | 31.86 | 5.68 | 6.38 | 1.92 | host ready to run activities |
+| **first frame (TTFF)** | **32.08** | **0.22** | **6.59** | **0.21** | a frame was drawn → **time to first frame** |
 
-**TTFF ≈ 32 s, repeatable to ±0.5 s.** The reading to take away: **~31.9 s is runtime
-bring-up and only ~0.2 s is drawing the frame** — boot is nearly all fixed per-launch
-overhead, not the app. So optimising the AppImage/runtime (cache, warm snapshot, faster
-art-libs materialisation) is where boot speed lives; the app's own first draw is noise.
+**TTFF ranges ~6 s (hot page cache) to ~32 s (cold / after heavy I/O) for the same app.**
+The one stable fact across every run: **the frame itself costs ~0.2 s.** All the variance is
+runtime bring-up — `art-libs` + `main Looper` dominate and are pure disk/page-cache work.
+So (a) never quote "boot time" without the cache state, and (b) boot speed is a
+runtime/caching problem, not an app problem. (`drop_caches` is read-only in this
+container, so a guaranteed-cold number can't be forced here; the 32 s figure comes from
+a loaded space, the 6 s figure from a hot one.)
 
 On a **crash-on-launch** app the table instead shows the **last stage reached**. YTCache
 reaches `ActivityThread` at 30.3 s but never `activity host ready`, and produces no frame —
 which localises the failure to "died while starting the activity", not "runtime never came up."
 
 Each run appends a TSV row to `/tmp/pd-boot-time/timings.tsv` so runs compare cleanly.
+
+### Naive space: what a truly clean machine actually costs
+
+Measured end-to-end from a bare container (no repo, no AppImage, no runtime, no `pengu`
+user, `sway` not installed) on the **released** goftar v4.1.1 APK:
+
+| phase | measured | notes |
+|---|---|---|
+| clone the kit | **0.7 s** | |
+| download APK (38 MB) + SHA-256 verify | **1.6 s** | `SHA256SUMS.txt` matches |
+| `pd-jni-check.sh` | **0.08 s** | no AppImage needed; symbols OK |
+| `pd-doctor.sh` — **cold** (AppImage download + first extract) | **~26 s** | 11.5 s download + ~13 s extract + <1 s check |
+| `pd-doctor.sh` — warm | **0.63 s** | |
+| install deps (`sway`, `grim`, `imagemagick`, `tesseract`, …) | **103.8 s** | apt dominates the whole cold path |
+| AppImage download (445 MB @ 44.7 MB/s) | **11.5 s** | SHA verified |
+| first AppImage extraction (+ runtime probe) | **32.6 s** | 1.3 GB cache |
+| runtime prepare (~1.0 GB) | **10.9 s** | |
+| sway start + launch + first frame | **31.7 s** | |
+| OCR + finish | **2.2 s** | |
+| **total `pd-fast.sh`, naive** | **192.8 s (3m13s)** | |
+
+Two lessons fall out of the numbers:
+
+1. **`apt` is over half the cold path** (103.8 s). The static rung no longer pays it: after
+   the `pd-common.sh` fix, `pd-doctor.sh` installs only `curl`, so a naive static verdict is
+   **~26 s** (AppImage download + first extract) instead of having to run the full 193 s launch first.
+2. **A warm second run is ~7–35 s**, not ~3 minutes. The one-time costs (deps, AppImage,
+   runtime) are exactly that — one-time. Use `pd-warm.sh` to snapshot them.
 
 > Watch `/tmp` — each launch leaks a **393 MB** `/tmp/pengudroid-art-*` dir. `pd-fast.sh` reaps them; if you drive PenguDroid by hand, clean them yourself or the next boot fails with no clear reason.

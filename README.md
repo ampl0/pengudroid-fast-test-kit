@@ -86,6 +86,7 @@ Two bugs found *by doing this measurement* (and fixed here):
 
 ```
 scripts/
+  pd-common.sh      # shared bootstrap: user, AppImage (SHA-pinned), runtime, reap
   pd-doctor.sh      # ~1s "can it run here?" — manifest, ABIs, libs, verdict
   pd-jni-check.sh   # static JNI/ABI symbol check — run FIRST, <1s
   pd-fast.sh        # one-shot: install + sway + launch + screenshot tabs + OCR
