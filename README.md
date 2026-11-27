@@ -95,6 +95,7 @@ docs/
   FAST-TESTING.md   # the layered testing strategy, with copy-paste commands
   CHECKLISTS.md     # pre-flight checklist so you never waste a launch cycle
   WORKED-EXAMPLE.md # the goftar case, start to finish, with screenshots
+  UI-TOOL-LANDSCAPE.md # survey: the 2026 UI tools for agents (browser/desktop/mobile), from primary sources
 examples/
   goftar/screenshots/  # real captured frames + OCR from the worked example
 AGENTS.md           # agent-optimized: exact commands, exact failure→fix map
