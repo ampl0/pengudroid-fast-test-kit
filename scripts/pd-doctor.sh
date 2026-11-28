@@ -11,6 +11,7 @@
 # Usage: pd-doctor.sh <app.apk>
 set -euo pipefail
 
+case "${1:-}" in -h|--help) sed -n '2,12p' "$0"; exit 0;; esac
 APK="${1:?usage: pd-doctor.sh app.apk}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/pd-common.sh"

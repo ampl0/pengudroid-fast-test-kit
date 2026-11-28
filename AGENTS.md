@@ -11,7 +11,7 @@ Read the error / the task. Pick the **lowest viable layer**:
 | `UnsatisfiedLinkError`, "No implementation found", wrong ABI, signature | static | Step 1 |
 | engine produces wrong/empty output, wrong language, garbage | engine | Step 2 |
 | app crashes on launch, UI looks wrong, does it render at all | UI | Step 4 |
-| taps, mic, playback, network consent | device | Step 5 |
+| taps, mic, playback, network consent | device **or synth click** | Step 5 |
 
 > If the answer is in the artifact's bytes, **never boot a runtime.**
 
@@ -98,13 +98,38 @@ it stamps each boot stage as the marker appears in the launch log:
   no frame → it died inflating its `<WebView>`, which localises the failure to a stage.
 - Each run appends one TSV row to `/tmp/pd-boot-time/timings.tsv` for comparison across runs.
 
-## Step 5 — the honest boundary
+## Step 5 — taps & clicks DO work headless (via synth, not `tap`)
 
-Headless **cannot** do: taps/clicks, microphone, video playback, window presentation. If the task needs these:
-- use a real device / interactive session, or
-- say plainly that they are untestable here.
+`pengudroid tap` uses kernel **uinput**, which is missing in most containers
+(`/dev/uinput` absent, user not in the `input` group) → it silently no-ops while
+printing `tapped x,y`. **Do not use it.**
 
-Never claim you "tested the UI" if you only built it. Never claim taps worked.
+The guest apphost injects **real** MotionEvents from environment variables — no
+device, no compositor focus:
+
+```bash
+PENGUDROID_SYNTH_CLICK=360,856        # coordinate click (ACTION_DOWN+UP)
+PENGUDROID_CLICK_TEXT="شروع"          # click a View by its text label
+PENGUDROID_PROBE_VIEWS=1              # dump the view tree
+PENGUDROID_TRACE_INPUT=1              # log what got injected
+```
+
+or use the wrapper: `scripts/pd-click.sh app.apk --x 360 --y 856` / `--text "ورود"`.
+
+**Traps (see `docs/INPUT-INJECTION.md`):**
+- The click fires **once, early in startup** — on a slow app it lands on the loading
+  spinner. Prefer `--text` (self-timing) or a **debug-only autopilot** in the app.
+- **Compose draws text on a Canvas** → `CLICK_TEXT` finds nothing; use coordinates or
+  the autopilot.
+- `-> 1 root(s)` in the log = delivered; `found no match` / `0 root(s)` = not.
+- Prove the click by a change **downstream** of it (screen differs, a handler log line,
+  or a persisted write), never by the exit code.
+
+**Still genuinely cannot** be done headless: microphone, video playback, real window
+presentation, network-consent dialogs. For those: real device / interactive Wayland.
+
+Never claim you "tested the UI" if you only built it. Never claim a tap worked unless the
+log shows `synthetic action=... root(s)` **and** the screen changed.
 
 ## Failure → fix map (memorize)
 
@@ -124,15 +149,42 @@ Never claim you "tested the UI" if you only built it. Never claim taps worked.
 | next boot fails with no clear error after a dozen runs | ~5 GB of leaked `/tmp/pengudroid-art-*` (393 MB each) | reap them; `pd-fast.sh`/`pd-warm.sh` do it automatically |
 | AppImage exec error minutes after download | truncated 446 MB download | re-download; the pinned SHA-256 + `--retry` now catch this |
 | `tabN.txt` proof is empty | `tesseract` missing (was never checked) | install `tesseract-ocr`; the script now warns instead of writing nothing |
+| "app hangs on the spinner, screen never advances" | frame dumper `EVERY=3` stopped on the first static screen; you're looking at a stale spinner frame | re-run with `PENGUDROID_DUMP_FRAME_EVERY=1`; see `docs/HARNESS-PITFALLS.md` §1 |
+| "deadlock / hang" with everything idle | not a hang: main thread in `nativePollOnce`, Room/`arch_disk_io` parked | take a SIGQUIT thread dump; if nothing is blocked it's your measurement (§2) |
+| intermittent failures, DB locks, CPU starvation, same app "works then doesn't" | your own leaked guest processes (`launch`→`art-test`→`__art`) all opening the same data dir | kill the guest tree + reap `/tmp/pengudroid-art-*` before every run (§3) |
+| `pengudroid ps` / `window` say "nothing running" | `launch` guests run detached from the daemon | confirm liveness by the frame dump or `pgrep -u pengu -f 'pengudroid __art'`; don't trust `ps` (§4) |
+| `pengudroid tap` prints `tapped x,y` but nothing happens | uinput absent (`/dev/uinput` missing) — it injected nothing | use `PENGUDROID_SYNTH_CLICK` / `scripts/pd-click.sh`; see `docs/INPUT-INJECTION.md` |
+| crash scan matches many lines | you're matching benign noise | grep the exact pattern and exclude `DisplayEventDispatcher`/`berberis: trans#`/lock-verification/mmap warnings (§5) |
+| "the fix works" but you only saw it run once | no A/B, no reproduction of the original failure | bisect the resolved classpath + run the same probe on both builds (§6) |
+| can't reach an obfuscated crash headless | the path needs UI you can't drive | add a debug-only probe that calls the exact API from the stack (`0x10000` request code, etc.) (§7) |
+
+## Prove it — the four rules
+
+1. **Reproduce the failure first.** A fix is only proven if you showed the *original*
+   failure. Bisect to the one thing that differs (`scripts/pd-deps-bisect.sh`), then run
+   the **same probe** on both builds.
+2. **Point the evidence downstream of the risky code.** A screenshot of a screen that
+   renders *after* the code ran; an OCR string only reachable post-success; a DB row
+   written. "It didn't crash" proves nothing.
+3. **Prefer a hard signal to a soft one.** `IllegalArgumentException: Can only use lower
+   16 bits...` reproduced on A and absent on B beats "looks fine now". Grep the exact
+   exception.
+4. **Clean up before you believe, and before you ship.** Kill your own orphans, reap
+   `/tmp`, and `git checkout -- <instrumented files>` so the only diff is the fix.
 
 ## Do / Don't
 
 - **DO** run the static check first, every time.
 - **DO** warm-snapshot; treat 2.3 GB as something you never download twice.
 - **DO** prove runtime behavior with an OCR string that is **downstream** of the risky code.
+- **DO** set `PENGUDROID_DUMP_FRAME_EVERY=1` when you care about a specific screen — `EVERY=3` misses static screens and fakes a "hang".
+- **DO** SIGQUIT the guest (`kill -QUIT $(pgrep -u pengu -f 'pengudroid __art')`) and read `DALVIK THREADS` before you call anything a hang.
+- **DO** prove a dependency fix with the resolved classpath (`scripts/pd-deps-bisect.sh`) **and** a runtime A/B, not the changelog.
 - **DON'T** boot an emulator to read a symbol table.
-- **DON'T** script taps headless.
+- **DON'T** use `pengudroid tap` (uinput) — use `PENGUDROID_SYNTH_CLICK` / `pd-click.sh`.
+- **DON'T** conclude "headless can't tap" — it can; read `docs/INPUT-INJECTION.md`.
 - **DON'T** `pkill -f <appname>`.
+- **DON'T** leave debug `Log.w`/autopilot `LaunchedEffect` in `main/` — revert with `git checkout -- <file>` before committing.
 - **DON'T** claim more than you verified.
 
 ## Time budget
@@ -142,3 +194,16 @@ Measured cold path: **~84 s** on an already-set-up machine (AppImage 28 s + runt
 **Naive space** (bare container — no deps, AppImage, runtime or user) is **~193 s** end-to-end, and **apt deps are 104 s of it**. The static rung no longer pays that: `pd-doctor.sh` now bootstraps just the user + AppImage (via `pd-common.sh`) and gives a verdict in **~26 s cold / 0.63 s warm**, without installing `sway`/`imagemagick`/`tesseract`.
 
 **Boot time (TTFF), measured with `pd-boot-time.sh`:** ranges **~6 s (hot page cache) to ~32 s (cold/loaded)** for the same app — the frame itself is always **~0.2 s**, so the variance is all runtime bring-up (`art-libs` + `main Looper`). Quote TTFF with its cache state.
+
+## Hours-wasters to skip (each cost a real session)
+
+Ordered by how much time they burn:
+
+1. **Believing a "hang" without `EVERY=1` and a thread dump.** A stale frame-dump looks exactly like a frozen app. Cheap checks first: `DUMP_FRAME_EVERY=1`, then SIGQUIT — *then* theorize. (This is the fix for the single longest false trail in the daftar-android session.)
+2. **Fighting `pengudroid tap`.** uinput is usually absent; the command lies ("tapped"). Go straight to `PENGUDROID_SYNTH_CLICK` / `pd-click.sh`.
+3. **Trying to time one fixed click to a variable-latency screen.** Drive state in-app (debug autopilot) instead of racing the clock.
+4. **Re-downloading the runtime.** `pd-warm.sh load` at the top of every session.
+5. **Claiming a dependency fix from the changelog.** Resolve it (`pd-deps-bisect.sh`) and A/B it at runtime, or you'll "fix" the wrong thing.
+6. **Leaving your own orphans alive.** They make the app look flaky; you then chase a phantom for an hour.
+7. **Booting to read a symbol / artifact fact.** Static first, always.
+8. **Not reverting debug instrumentation** and committing a `Log.w`/autopilot into release.

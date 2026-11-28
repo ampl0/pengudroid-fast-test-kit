@@ -16,6 +16,7 @@
 #   SKIP_INSTALL   1 = AppImage+runtime already present, don't touch
 set -euo pipefail
 
+case "${1:-}" in -h|--help) sed -n '2,17p' "$0"; exit 0;; esac
 APK="${1:?usage: pd-fast.sh <app.apk> --tabs 0,1,2,3 --out DIR}"
 shift || true
 TABS="0"

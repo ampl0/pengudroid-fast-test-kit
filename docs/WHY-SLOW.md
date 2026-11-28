@@ -123,9 +123,25 @@ And the *actual machine* is faster than the session assumed. A measured teardown
 
 1. **Static check before dynamic.** Bytes catch link-time bugs instantly.
 2. **Snapshot anything > 100 MB or > 30 s to prepare.**
-3. **Read the guide's limitations table before writing automation.**
-4. **State, not taps** — drive headless UI via persisted state + relaunch.
+3. **Read the guide's limitations table before writing automation** — but verify it: the
+   older "headless can't inject input" was **wrong** (see `docs/INPUT-INJECTION.md`).
+4. **State, not taps** — drive headless UI via persisted state + relaunch; use synth
+   clicks (`PENGUDROID_SYNTH_CLICK`) when the app keeps no such state.
 5. **Never `pkill -f <name>`** from a shell that mentions `<name>`.
 6. **Test the engine on the host** whenever the question isn't about UI.
 7. **Batch fixes** so you don't pay a launch cycle per typo.
 8. **Watch `/tmp`.** Each PenguDroid launch leaks a **393 MB** `/tmp/pengudroid-art-*` dir; a dozen runs = ~5 GB and the next boot fails for no visible reason. `pd-fast.sh`/`pd-warm.sh` now reap them.
+9. **`DUMP_FRAME_EVERY=1` before any "hang" claim.** A stale frame-dump is the most
+   convincing false bug there is; a "spinner that never clears" reproduced 2/4 runs at
+   `EVERY=3` and 0/3 at `EVERY=1`, same APK.
+10. **SIGQUIT before any "deadlock" claim.** If the thread dump shows `main` idle in
+    `nativePollOnce` and Room workers parked, nothing is stuck — it's your measurement.
+11. **Kill your own orphans before believing "flaky".** Leaked guests sharing one data
+    dir cause real, confusing, non-deterministic failures.
+12. **Prove a dependency fix by resolved classpath + a runtime A/B** — reproduce the
+    original exception on A, show it gone on B. Never claim a fix from a changelog.
+13. **Reproduce unreachable crashes with a debug-only probe** that calls the exact API
+    from the stack (e.g. `startActivityForResult(intent, 0x10000)`), then `git checkout`
+    the instrumentation before committing.
+14. **`pengudroid ps`/`window` lie in `launch` mode** (guests run detached) — confirm
+    liveness by the frame dump, not the CLI.

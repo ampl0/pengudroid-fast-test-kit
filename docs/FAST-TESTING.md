@@ -3,10 +3,10 @@
 The core idea: **climb a ladder of test layers, cheapest first, and stop at the first red rung.** Most "the app is broken" questions are answered on rung 1 or 2, with **no emulation at all.**
 
 ```
-rung 4  real device / interactive Wayland   taps, mic, playback      minutes  (only if needed)
-rung 3  PenguDroid headless UI              boot + render + no crash ~32 s cold, ~29 s/tab
-rung 2  host-side engine harness            the engine's actual output seconds
-rung 1  static artifact checks              JNI/ABI/manifest/doctor   < 1 s
+rung 4  real device / interactive Wayland   mic, playback, consent      minutes  (only if needed)
+rung 3  PenguDroid headless UI              boot + render + clicks      ~32 s cold, ~29 s/tab
+rung 2  host-side engine harness            the engine's actual output  seconds
+rung 1  static artifact checks              JNI/ABI/manifest/doctor     < 1 s
 ```
 
 > Measured, not guessed: cold start → first screenshot is **~84 s** (AppImage 28 s + runtime 24 s + doctor 0.8 s + launch 32 s). After a warm snapshot, rung 3 is seconds, offline.
@@ -99,9 +99,17 @@ It handles, in one shot, the steps that are easy to get wrong individually:
 
 Output: `tab0.png … tab3.png` + `tabN.txt` OCR + `launch-tabN.log`.
 
-### Why "prefs file + relaunch" instead of taps
+### Why "prefs file + relaunch" (and when to use real clicks instead)
 
-Headless PenguDroid **does not deliver input** (`tap`/`key` → Ack, dropped). But most apps persist UI state. Find the state that selects the screen, set it, relaunch:
+Headless PenguDroid **can** inject input, but not the way you'd guess:
+
+- `pengudroid tap` (kernel uinput) is **unavailable** in most containers — it no-ops.
+- The **guest apphost injects real MotionEvents** from env vars:
+  `PENGUDROID_SYNTH_CLICK=x,y` (coordinate) and `PENGUDROID_CLICK_TEXT=label`
+  (View-based apps). Wrap it with `scripts/pd-click.sh`. See `docs/INPUT-INJECTION.md`.
+
+Even so, **state + relaunch is often the cheapest path** when the app persists which
+screen it shows — no timing, no coordinates:
 
 ```bash
 # find it
@@ -110,16 +118,20 @@ find /home/pengu -path '*shared_prefs*' -name '*.xml'
 sed -i 's/name="tab" value="[0-9]*"/name="tab" value="1"/' .../tinyasr.xml
 ```
 
-`pd-fast.sh --tabs` automates exactly this loop.
+`pd-fast.sh --tabs` automates exactly this loop. **Reach for synth clicks when the app
+does NOT persist the state you need** (e.g. an in-memory onboarding step) — then read
+`INPUT-INJECTION.md` for the timing traps before you script it.
 
 ## Rung 4 — real device / interactive session
 
-For: real taps, microphone, playback, network consent gates. Headless provably cannot do these. Options:
+For: microphone, video playback, real network-consent dialogs, and any interaction the
+synth path can't reach. Options:
 - a real phone (`adb install` + `adb shell input tap`),
 - an interactive Wayland desktop (PenguDroid's normal mode),
 - a cloud device farm.
 
-Don't burn time trying to make rung 3 do rung 4's job.
+Don't burn time trying to make rung 3 do rung 4's job — but do reach for rung 3's
+**synth clicks** before you assume an interaction needs a device.
 
 ---
 

@@ -21,6 +21,16 @@ scripts/pd-warm.sh load
 scripts/pd-doctor.sh app.apk         # ~1s: can it run here? verdict, ABIs, libs
 scripts/pd-jni-check.sh app.apk      # <1s: catch the #1 crash BEFORE launching
 scripts/pd-fast.sh app.apk --tabs 0,1,2,3   # launch + screenshot all tabs + OCR
+
+# self-check the kit itself (fast, offline) — trust a pass before you trust a result
+scripts/pd-selftest.sh
+
+# need to TAP headlessly? (yes, that works) — see docs/INPUT-INJECTION.md
+scripts/pd-click.sh app.apk --x 360 --y 856          # coordinate click
+scripts/pd-click.sh app.apk --text "شروع"            # click a View by its label
+
+# proving a dependency fix? resolve it, then A/B at runtime
+scripts/pd-deps-bisect.sh . debugRuntimeClasspath androidx.fragment:fragment
 ```
 
 Three ideas, in order of impact:
@@ -31,6 +41,15 @@ Three ideas, in order of impact:
 | 2 | **Warm-snapshot the runtime** (`pd-warm.sh`) | 2.3 GB + minutes of extraction, every single session |
 | 3 | **One command to launch + screenshot** (`pd-fast.sh`) | ~10 manual steps, including the read-only + sway + frame-dump dance |
 | 4 | **Reap the per-launch 393 MB leak** (`pd-fast.sh` does it automatically) | ~5 GB of dead `/tmp` after a dozen runs — and the silent boot failure that follows |
+| 5 | **`pd-click.sh` — real taps headless** (`PENGUDROID_SYNTH_CLICK`) | The "headless can't tap" wall that previously forced a device |
+| 6 | **`pd-selftest.sh` — trust the tooling** | Silent kit breakage that makes a *pass* mean nothing |
+
+### Two files that save the most time
+
+- [`docs/HARNESS-PITFALLS.md`](docs/HARNESS-PITFALLS.md) — the false "hang" (frame-dump
+  artifact), thread dumps, orphan-process contention, A/B proving, release-asset updates.
+- [`docs/INPUT-INJECTION.md`](docs/INPUT-INJECTION.md) — how to inject **real clicks**
+  headless, and the timing traps that make it look like it doesn't work.
 
 ---
 
@@ -40,7 +59,11 @@ The short version (full version in [`docs/WHY-SLOW.md`](docs/WHY-SLOW.md)):
 
 - **You test at the wrong altitude.** Booting a whole Android runtime to discover a *link-time* problem (wrong JNI symbol names) is like driving to the store to check if you locked the door. Static symbol check = instant.
 - **You re-download the world.** AppImage + 2.3 GB runtime are re-fetched/re-extracted if you don't snapshot them.
-- **You fight documented limitations.** PenguDroid headless **cannot deliver input** (`tap`/`key` are Ack'd, not delivered) and **cannot show a window**. Scripting taps will never work. Drive state via the app's own storage/prefs and relaunch instead.
+- **You fight documented limitations that are mostly avoidable.** PenguDroid headless
+  **cannot** show a window or drive the mic — but it **CAN inject real taps** via the
+  guest apphost (`PENGUDROID_SYNTH_CLICK`), and it can drive most screens by writing the
+  app's own prefs and relaunching. The old "tap never works" claim was wrong; see
+  [`docs/INPUT-INJECTION.md`](docs/INPUT-INJECTION.md).
 - **You skip the cheap correctness checks.** Writable APK → instant ART rejection. Run as root → instant rejection. WebView app without the provider → instant crash. All three are documented; all three waste a launch cycle if hit.
 
 ---
@@ -53,8 +76,8 @@ Do these **in order**. Stop as soon as one is red — you don't need the next.
 |-------|------|------|-----------------|
 | **1. Static** | `pd-jni-check.sh` | < 1 s | JNI symbol mismatch (the reported crash), missing ABIs, bad libs |
 | **2. Host-side engine** | tinyasr-style `verify.c` (see guide) | seconds | The *engine* itself (does it transcribe?) — **no Android at all** |
-| **3. Headless UI** | `pd-fast.sh` | **~32 s** cold / **~29 s** per tab | Does the app boot, render, and not crash on the first screen(s) |
-| **4. Real interaction** | a real phone / interactive Wayland | minutes | Taps, mic, playback — the things headless provably cannot do |
+| **3. Headless UI** | `pd-fast.sh` (+ `pd-click.sh` for taps) | **~32 s** cold / **~29 s** per tab | Does the app boot, render, not crash — and (new) can be **clicked** |
+| **4. Real interaction** | a real phone / interactive Wayland | minutes | Mic, video, playback, consent dialogs — the things headless truly cannot do |
 
 > **Key insight:** layers 1 and 2 need **no emulation**. Most "the app is broken" questions are answered there. Only reach for layer 3 when the question is genuinely about *UI*.
 
